@@ -16,6 +16,7 @@ import {
 } from "../validation/paymentValidation.js";
 import logger from "../services/logger.js";
 import Razorpay from "razorpay";
+import { RazorpayAdapter } from "../services/payment/providers/razorpay.adapter.js";
 import crypto from "crypto";
 import Payment from "../models/payment.js";
 import { PAYMENT_STATUS, PAYMENT_GATEWAY, PAYMENT_EVENT_SOURCE } from "../constants/payment.js";
@@ -287,37 +288,48 @@ export const verifyRazorpayPayment = async (req, res) => {
 
     const body = razorpay_order_id + "|" + razorpay_payment_id;
     const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-      .update(body.toString())
+      .createHmac("sha256", String(process.env.RAZORPAY_KEY_SECRET || "").trim())
+      .update(body)
       .digest("hex");
 
     const isSignatureValid = expectedSignature === razorpay_signature;
 
     if (!isSignatureValid) {
+      // The customer may already have been charged, so ask Razorpay before
+      // rejecting. FAILED is final, so an unconfirmed payment is left as is.
+      let gatewayState = null;
+      try {
+        const provider = new RazorpayAdapter();
+        const { state } = await provider.getPaymentStatus({ merchantOrderId: razorpay_order_id });
+        gatewayState = provider.mapStatusToInternal(state);
+      } catch (error) {
+        logger.error("Razorpay order lookup failed", {
+          scope: "PaymentController.verifyRazorpayPayment",
+          razorpay_order_id,
+          message: error?.error?.description || error?.message,
+        });
+      }
+
       logger.error("Razorpay signature verification failed", {
         scope: "PaymentController.verifyRazorpayPayment",
         razorpay_order_id,
         razorpay_payment_id,
+        gatewayState,
       });
 
-      await transitionPaymentState(payment, {
-        nextStatus: PAYMENT_STATUS.FAILED,
-        source: PAYMENT_EVENT_SOURCE.CLIENT_VERIFY,
-        reason: "Razorpay signature verification failed",
-        gatewayPaymentId: razorpay_payment_id,
-        rawGatewayResponse: req.body,
-      });
-
-      await handleOrderSideEffectsFromPaymentStatus(payment, PAYMENT_STATUS.FAILED, "Signature verification failed");
-
-      return handleResponse(res, 400, "Invalid signature");
+      if (gatewayState !== PAYMENT_STATUS.CAPTURED) {
+        return handleResponse(res, 400, "Invalid signature");
+      }
     }
 
     await transitionPaymentState(payment, {
       nextStatus: PAYMENT_STATUS.CAPTURED,
       source: PAYMENT_EVENT_SOURCE.CLIENT_VERIFY,
-      reason: "Razorpay payment verified successfully",
-      gatewayPaymentId: razorpay_payment_id,
+      reason: isSignatureValid
+        ? "Razorpay payment verified successfully"
+        : "Razorpay order confirmed paid by gateway lookup",
+      // An id that failed the signature check is not trusted.
+      gatewayPaymentId: isSignatureValid ? razorpay_payment_id : null,
       rawGatewayResponse: req.body,
     });
 

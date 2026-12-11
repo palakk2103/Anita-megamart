@@ -141,7 +141,7 @@ const WalletPage = () => {
                 } catch (err) {
                     console.error("Razorpay verification failed", err);
                     setVerificationState('failed');
-                    showToast(err.message || "Payment verification failed.", "error");
+                    showToast(err.response?.data?.message || err.message || "Payment verification failed.", "error");
                 } finally {
                     setRechargeLoading(false);
                     setIsRechargeModalOpen(false);

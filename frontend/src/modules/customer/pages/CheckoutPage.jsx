@@ -822,7 +822,7 @@ const CheckoutPage = () => {
                   }
                 } catch (err) {
                   setIsPlacingOrder(false);
-                  showToast(err.message || "Payment verification failed. Please check order details.", "error");
+                  showToast(err.response?.data?.message || err.message || "Payment verification failed. Please check order details.", "error");
                   navigate(`/orders/${mainOrderId}`);
                 }
               },
