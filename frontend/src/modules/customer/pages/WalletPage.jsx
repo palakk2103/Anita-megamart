@@ -214,7 +214,8 @@ const WalletPage = () => {
             }
         } catch (err) {
             console.error('Recharge error:', err);
-            alert('Error initiating recharge. Please try again.');
+            // A toast does not block rendering, so the button resets right away.
+            showToast(err.response?.data?.message || 'Error initiating recharge. Please try again.', 'error');
         } finally {
             setRechargeLoading(false);
         }

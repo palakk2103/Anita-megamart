@@ -11,11 +11,6 @@ import crypto from "crypto";
 
 export const createRechargeOrder = async (req, res) => {
   try {
-    console.log("createRechargeOrder config check:", {
-      clientId: process.env.PHONEPE_CLIENT_ID,
-      env: process.env.PHONEPE_ENV,
-      port: process.env.PORT,
-    });
     const { amount } = req.body || {};
     if (!amount || isNaN(amount) || Number(amount) < 1) {
       return handleResponse(res, 400, "Amount must be at least ₹1");
@@ -73,6 +68,12 @@ export const createRechargeOrder = async (req, res) => {
     });
   } catch (error) {
     console.error("createRechargeOrder failed:", error);
+    // Razorpay SDK errors have no `message`, only `error.description`. Their
+    // status (e.g. 401 for bad keys) must not look like the customer's 401.
+    const gatewayReason = error.error?.description;
+    if (gatewayReason) {
+      return handleResponse(res, 502, `Payment gateway error: ${gatewayReason}`);
+    }
     return handleResponse(res, error.statusCode || 500, error.message);
   }
 };
